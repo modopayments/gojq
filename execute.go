@@ -1,11 +1,12 @@
 package gojq
 
 import (
-	"context"
 	"math"
 	"reflect"
 	"sort"
 )
+
+const ctxCheckInterval = 16 // opcodes between ctx checks: a cancel can wait on up to 16 Go builtin calls (E.g. sort, tojson) instead of 1, and 8 through 128 all cost the same CPU
 
 func (env *env) execute(bc *Code, v any, vars ...any) Iter {
 	env.codes = bc.codes
@@ -24,18 +25,22 @@ func (env *env) Next() (any, bool) {
 
 	var err error
 	pc, callpc, index := env.pc, len(env.codes)-1, -1
-	backtrack, hasCtx := env.backtrack, env.ctx != context.Background()
+	// tick starts at 1 so the first opcode of every Next checks ctx, otherwise a run shorter than ctxCheckInterval never checks at all
+	backtrack, done, tick := env.backtrack, env.ctx.Done(), 1
 	defer func() { env.pc, env.backtrack = pc, true }()
 loop:
 	for ; pc < len(env.codes); pc++ {
 		env.debugState(pc, backtrack)
 		code := env.codes[pc]
-		if hasCtx {
-			select {
-			case <-env.ctx.Done():
-				pc, env.forks = len(env.codes), nil
-				return env.ctx.Err(), true
-			default:
+		if done != nil {
+			if tick--; tick == 0 {
+				tick = ctxCheckInterval
+				select {
+				case <-done:
+					pc, env.forks = len(env.codes), nil
+					return env.ctx.Err(), true
+				default:
+				}
 			}
 		}
 		switch code.op {
