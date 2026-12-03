@@ -105,6 +105,26 @@ func ExampleCode_RunWithContext() {
 	// context deadline exceeded
 }
 
+func TestCodeRun_ContextCanceledBetweenNext(t *testing.T) {
+	query, err := gojq.Parse("range(10)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := gojq.Compile(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	iter := code.RunWithContext(ctx, nil)
+	if got, _ := iter.Next(); got != 0 {
+		t.Fatalf("expected: 0, got: %v", got)
+	}
+	cancel()
+	if got, _ := iter.Next(); got != context.Canceled {
+		t.Errorf("expected: %v, got: %v", context.Canceled, got)
+	}
+}
+
 func TestCodeCompile_OptimizeConstants(t *testing.T) {
 	query, err := gojq.Parse(`[1,{foo:2,"bar":+3},[-4]]`)
 	if err != nil {
